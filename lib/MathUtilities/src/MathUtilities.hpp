@@ -1,18 +1,18 @@
 #pragma once
 
-#include <stdint.h>
-#include <stdio.h>
-#include "arm_const_structs.h"
-#include <arm_math.h>
+#include <stddef.h>
 
-namespace mathCalc
-{
+namespace mathCalc {
+constexpr size_t sampleCount = 100;
+constexpr size_t fftSize = 128;
+constexpr size_t binCount = fftSize / 2 + 1;
+static_assert(sampleCount <= fftSize, "FFT buffer too small");
 
-constexpr uint32_t   ORIGINAL_SIZE = 100;  // Original size of the sample
-constexpr uint32_t   PADDED_SIZE = 128; // Size of the padded sample
-constexpr uint32_t   SAMPLE_RATE = 100; // Sampling rate in Hz
+struct Analysis {
+    float magnitude[binCount];
+    float meanSquare;
+};
 
-float32_t calculateNormalizedShortTimeEnergy(float32_t *inputData, float32_t *fftOutput, float32_t *energy);
-
-
-} // namepsace mathCalc
+// Returns false if CMSIS cannot initialize the transform.
+bool analyze(const float (&samples)[sampleCount], Analysis& result);
+}  // namespace mathCalc

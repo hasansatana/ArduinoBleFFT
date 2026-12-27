@@ -1,100 +1,57 @@
-clear all
-close all
-% Create serial port object
-s = serialport("COM10", 9600);
+function plot_serial(port)
+% Example: plot_serial("COM10"). Close the figure to release the port.
+s = serialport(port, 115200, "Timeout", 2);
 configureTerminator(s, "LF");
+flush(s);
+n = 100;
+nfft = 128;
+bins = nfft/2 + 1;
+payload = zeros(1 + n + bins + 2, 1);
+index = 0;
 
-Testdata=0;
+fig = figure("Name", "ArduinoBleFFT");
+subplot(3,1,1);
+wave = plot(0:n-1, zeros(n,1));
+xlabel("Sample"); ylabel("X / test signal");
+subplot(3,1,2);
+spectrum = plot(0:bins-1, zeros(bins,1));
+xlabel("Frequency (Hz)"); ylabel("|FFT|");
+subplot(3,1,3);
+history = animatedline("MaximumNumPoints", 200, "Marker", ".");
+xlabel("Frame"); ylabel("Mean square");
+frame = 0;
 
-
-if(Testdata)
-    datalen = 128;
-else
-    datalen=100;
-end
-
-% Initialize variables
-timeBufferSize = datalen;  % Size of the time-domain data buffer
-freqBufferSize = 64;   % Size of the frequency-domain data buffer
-timeData = zeros(timeBufferSize, 1);  % Buffer to store time-domain data
-freqData = zeros(freqBufferSize, 1);  % Buffer to store frequency-domain data
-energy = 0;  
-time = 0;
-
-% Plot setup
-figure;
-h1 = plot(1:timeBufferSize, timeData, '-');
-title('Time-domain Data');
-xlabel('Sample');
-ylabel('Value');
-
-
-figure;
-h2 = plot(1:freqBufferSize, freqData, '-');
-title('Frequency-domain Data');
-xlabel('Sample');
-ylabel('Magnitude');
-
-
-figure;
-h3 = plot(1, energy, '-');
-title('Energy');
-xlabel('Update');
-ylabel('Value');
-
-
-% Synchronization series
-syncSeries = 55555;
-
-% Flag to indicate whether synchronization series is detected
-syncDetected = false;
-% Listen for data
-while ishandle(h1)
-    % Read line from serial port
+while isgraphics(fig)
+    drawnow limitrate;
+    if ~isgraphics(fig), break; end
+    if s.NumBytesAvailable == 0
+        pause(0.01);
+        continue;
+    end
     line = readline(s);
-    % Check if synchronization series is detected
-    if ~syncDetected && (str2double(line) == syncSeries)
-        syncDetected = true;
+    if isempty(line)
+        index = 0;
+        continue;
     end
-    
-    % Continue filling arrays if synchronization series is detected
-    if syncDetected
-        % Read time-domain data
-        for i = 1:timeBufferSize
-            timeLine = readline(s);
-            timeData(i) = str2double(timeLine);
-        end
-
-        % Read frequency-domain data
-        for i = 1:freqBufferSize
-            freqLine = readline(s);
-            freqData(i) = str2double(freqLine);
-        end
-
-        % Read energy
-        energyLine = readline(s);
-        energy = str2double(energyLine);
-
-        timeLine = readline(s);
-        time = str2double(energyLine);
-
-        % Update plots
-        % Update time-domain plot
-        set(h1, 'YData', timeData);
-
-        % Update frequency-domain plot
-        set(h2, 'YData', freqData);
-
-        % Update energy plot
-        set(h3, 'YData', energy);
-        fprintf('Energy = %.3f\n',energy);
-
-        fprintf('Elapsed time = .%3f us\n',time);
-        % Pause to allow time for plot update
-        drawnow;
+    value = str2double(line);
+    if strtrim(line) == "FFT1"
+        index = 1;
+    elseif ~isfinite(value) || ~isreal(value)
+        index = 0;
+        fprintf("Device: %s\n", strtrim(line));
+    elseif index > 0
+        payload(index) = value;
+        index = index + 1;
+        if index <= numel(payload), continue; end
+        index = 0;
+        fs = payload(1);
+        if fs <= 0 || ~isgraphics(fig), continue; end
+        frame = frame + 1;
+        set(wave, "YData", payload(2:n+1));
+        set(spectrum, "XData", (0:bins-1)*fs/nfft, ...
+            "YData", payload(n+2:end-2));
+        addpoints(history, frame, payload(end-1));
+        fprintf("Mean square %.6f | DSP %.0f us\n", payload(end-1), payload(end));
     end
-    syncDetected = false;
 end
-
-% Close serial port
-clear s;
+end
